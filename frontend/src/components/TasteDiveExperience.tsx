@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Movie } from '../types';
 import { MOVIES, ALL_GENRES, ALL_LANGUAGES } from '../catalog_store/catalog';
+import { getPersonalizedRecommendations } from '../engine/recommendationEngine';
 import TasteDiveMovieCard from './TasteDiveMovieCard';
 import MoviePoster from './MoviePoster';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Sparkles } from 'lucide-react';
 
 interface TasteDiveExperienceProps {
   onSelectMovie: (movie: Movie) => void;
@@ -24,6 +25,18 @@ export default function TasteDiveExperience({
   const [mouseOffset, setMouseOffset] = useState({ x: 0, y: 0 });
   const [hoveredFanId, setHoveredFanId] = useState<string | null>(null);
   const [fanOffset, setFanOffset] = useState<number>(0);
+  const [reactionRevision, setReactionRevision] = useState<number>(0);
+
+  useEffect(() => {
+    const onReaction = () => setReactionRevision((r) => r + 1);
+    window.addEventListener('cinemind-reaction-updated', onReaction);
+    return () => window.removeEventListener('cinemind-reaction-updated', onReaction);
+  }, []);
+
+  const personalized = useMemo(
+    () => getPersonalizedRecommendations(watchlist, 6),
+    [watchlist, reactionRevision]
+  );
 
   useEffect(() => {
     setVisibleCount(24);
@@ -159,7 +172,46 @@ export default function TasteDiveExperience({
         </div>
       </section>
 
-      {/* 2. All Movies Catalog Grid */}
+      {/* 2. Personalized Recommendations (Based on Your Likes & Taste Vault) */}
+      {personalized.recommendations.length > 0 && (
+        <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-4 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#E75A3C] to-amber-500 text-white flex items-center justify-center shadow-sm">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight font-display">
+                  Recommended For You
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-editorial">
+                  Live matches trained on {personalized.likedCount} Liked &amp; {personalized.vaultCount} Saved film{personalized.vaultCount === 1 ? '' : 's'} in your Taste Vault
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5 sm:gap-6">
+            {personalized.recommendations.map((movie) => (
+              <div key={movie.id} className="flex flex-col gap-1.5">
+                <TasteDiveMovieCard
+                  movie={movie}
+                  onSelectMovie={onSelectMovie}
+                  onFindSimilar={onSelectMovie}
+                  isSaved={watchlist.some((w) => w.id === movie.id)}
+                  onToggleWatchlist={onToggleWatchlist}
+                  matchScore={movie.matchPercentage}
+                />
+                <span className="px-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                  {movie.matchExplanation}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 3. All Movies Catalog Grid */}
       <section
         id="catalog-section"
         className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-14 text-left scroll-mt-16"

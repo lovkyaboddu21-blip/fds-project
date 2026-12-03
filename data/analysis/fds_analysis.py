@@ -35,8 +35,8 @@ DATA_DIR = os.path.dirname(PROJECT_ROOT)
 CHARTS_DIR = os.path.join(DATA_DIR, "charts")
 os.makedirs(CHARTS_DIR, exist_ok=True)
 
-CSV_MOVIES = os.path.join(DATA_DIR, "TMDB_movie_dataset_v11.csv")
-CSV_RATINGS = os.path.join(DATA_DIR, "ratings.csv")
+CSV_MOVIES = os.path.join(DATA_DIR, "movies_master.csv")
+CSV_RATINGS = os.path.join(DATA_DIR, "user_ratings.csv")
 
 def compute_stats(values):
     """Compute descriptive statistics: mean, std, median, iqr, skewness."""

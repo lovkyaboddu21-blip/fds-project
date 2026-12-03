@@ -205,7 +205,7 @@ export default function CineVibeMatcher({
           What Are You In The Mood For?
         </h1>
         <p className="text-slate-600 dark:text-slate-400 text-sm mt-1 max-w-2xl">
-          Pick your emotional wavelength and pacing preference. Our neural vector mapping scans the 1,304 master film archive to deliver tailored cinematic journeys.
+          Pick your emotional wavelength and pacing preference. Our neural vector mapping scans the {MOVIES.length.toLocaleString()} master film archive to deliver tailored cinematic journeys.
         </p>
       </div>
 

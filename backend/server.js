@@ -614,11 +614,17 @@ app.get('/api/trailer', async (req, res) => {
     const vData = await fetchJsonWithRetry(vidUrl);
     const videos = Array.isArray(vData?.results) ? vData.results : [];
     const ytVideos = videos.filter(v => v.site === 'YouTube' && v.key);
+    const nonTrailerRe = /\b(full\s*movie|dialogue|scene|clip|song|jukebox|making|behind\s*the\s*scenes|interview|review|reaction)\b/i;
+    const trailersOnly = ytVideos.filter(
+      v => (v.type === 'Trailer' || v.type === 'Teaser') && !nonTrailerRe.test(v.name || '')
+    );
     const best =
-      ytVideos.find(v => v.type === 'Trailer' && v.official) ||
-      ytVideos.find(v => v.type === 'Trailer') ||
-      ytVideos.find(v => v.type === 'Teaser') ||
-      ytVideos[0];
+      trailersOnly.find(v => v.type === 'Trailer' && v.official && /official\s*trailer/i.test(v.name || '')) ||
+      trailersOnly.find(v => v.type === 'Trailer' && v.official) ||
+      trailersOnly.find(v => v.type === 'Trailer') ||
+      trailersOnly.find(v => v.type === 'Teaser' && v.official) ||
+      trailersOnly.find(v => v.type === 'Teaser') ||
+      null;
 
     const youtubeId = best ? best.key : null;
     trailerCache.set(cacheKey, youtubeId);

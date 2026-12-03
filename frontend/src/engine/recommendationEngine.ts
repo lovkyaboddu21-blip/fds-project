@@ -138,3 +138,154 @@ export function getAllMoods(): string[] {
   MOVIES.forEach(m => m.mood.forEach(mo => set.add(mo)));
   return Array.from(set).sort();
 }
+
+export interface UserTasteSummary {
+  likedCount: number;
+  vaultCount: number;
+  recommendations: RecommendationMatch[];
+}
+
+/**
+ * Builds personalized recommendations by combining the user's Liked films
+ * (localStorage reactions) and My Taste Vault (watchlist), while penalizing
+ * disliked films.
+ */
+export function getPersonalizedRecommendations(
+  watchlist: Movie[],
+  limit: number = 6
+): UserTasteSummary {
+  const likedIds = new Set<string>();
+  const dislikedIds = new Set<string>();
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('cinemind_reaction_')) continue;
+      const id = k.slice('cinemind_reaction_'.length);
+      const val = localStorage.getItem(k);
+      if (val === 'like') likedIds.add(id);
+      else if (val === 'dislike') dislikedIds.add(id);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+
+  const vaultIds = new Set(watchlist.map(m => m.id));
+  const seedMap = new Map<string, { movie: Movie; weight: number }>();
+
+  watchlist.forEach(m => seedMap.set(m.id, { movie: m, weight: 1.0 }));
+  likedIds.forEach(id => {
+    const found = MOVIES.find(m => m.id === id);
+    if (found) {
+      const prev = seedMap.get(id)?.weight ?? 0;
+      seedMap.set(id, { movie: found, weight: Math.max(prev, 1.25) });
+    }
+  });
+
+  if (seedMap.size === 0) {
+    return { likedCount: 0, vaultCount: watchlist.length, recommendations: [] };
+  }
+
+  const genreWeights = new Map<string, number>();
+  const themeWeights = new Map<string, number>();
+  const moodWeights = new Map<string, number>();
+  const directorWeights = new Map<string, number>();
+  const langWeights = new Map<string, number>();
+
+  seedMap.forEach(({ movie, weight }) => {
+    movie.genres.forEach(g => genreWeights.set(g, (genreWeights.get(g) ?? 0) + weight * 3));
+    movie.themes.forEach(t => themeWeights.set(t, (themeWeights.get(t) ?? 0) + weight * 2));
+    movie.mood.forEach(mo => moodWeights.set(mo, (moodWeights.get(mo) ?? 0) + weight * 2));
+    if (movie.director && movie.director !== 'Featured Release') {
+      directorWeights.set(movie.director, (directorWeights.get(movie.director) ?? 0) + weight * 4);
+    }
+    langWeights.set(movie.language, (langWeights.get(movie.language) ?? 0) + weight * 1.5);
+  });
+
+  // Penalize genres/themes of explicitly disliked movies
+  dislikedIds.forEach(id => {
+    const dm = MOVIES.find(m => m.id === id);
+    if (!dm) return;
+    dm.genres.forEach(g => genreWeights.set(g, (genreWeights.get(g) ?? 0) - 1.5));
+    dm.themes.forEach(t => themeWeights.set(t, (themeWeights.get(t) ?? 0) - 1.0));
+  });
+
+  const maxPossible =
+    Array.from(genreWeights.values()).filter(v => v > 0).slice(0, 3).reduce((a, b) => a + b, 0) +
+    Array.from(themeWeights.values()).filter(v => v > 0).slice(0, 3).reduce((a, b) => a + b, 0) +
+    Array.from(moodWeights.values()).filter(v => v > 0).slice(0, 2).reduce((a, b) => a + b, 0) || 10;
+
+  const scored: RecommendationMatch[] = [];
+
+  for (const candidate of MOVIES) {
+    if (seedMap.has(candidate.id) || vaultIds.has(candidate.id) || dislikedIds.has(candidate.id)) {
+      continue;
+    }
+
+    let raw = 0;
+    const matchedGenres: string[] = [];
+    const matchedThemes: string[] = [];
+    const matchedMoods: string[] = [];
+
+    candidate.genres.forEach(g => {
+      const w = genreWeights.get(g) ?? 0;
+      if (w > 0) {
+        raw += w;
+        matchedGenres.push(g);
+      } else if (w < 0) {
+        raw += w;
+      }
+    });
+
+    candidate.themes.forEach(t => {
+      const w = themeWeights.get(t) ?? 0;
+      if (w > 0) {
+        raw += w;
+        matchedThemes.push(t);
+      }
+    });
+
+    candidate.mood.forEach(mo => {
+      const w = moodWeights.get(mo) ?? 0;
+      if (w > 0) {
+        raw += w;
+        matchedMoods.push(mo);
+      }
+    });
+
+    const dirBonus = directorWeights.get(candidate.director) ?? 0;
+    if (dirBonus > 0) raw += dirBonus;
+
+    const langBonus = langWeights.get(candidate.language) ?? 0;
+    if (langBonus > 0) raw += langBonus;
+
+    if (raw <= 0 || (matchedGenres.length === 0 && matchedThemes.length === 0 && dirBonus <= 0)) {
+      continue;
+    }
+
+    const ratingBoost = ((candidate.rating ?? 7.5) - 6.0) * 0.4;
+    const pct = Math.min(98, Math.max(72, Math.round(70 + (raw / maxPossible) * 26 + ratingBoost)));
+
+    const reasonParts: string[] = [];
+    if (dirBonus > 0) reasonParts.push(`Dir. ${candidate.director}`);
+    if (matchedGenres.length > 0) reasonParts.push(matchedGenres.slice(0, 2).join(' & '));
+
+    scored.push({
+      ...candidate,
+      matchScore: raw + ratingBoost,
+      matchPercentage: pct,
+      sharedGenres: matchedGenres,
+      sharedThemes: matchedThemes,
+      sharedMoods: matchedMoods,
+      matchExplanation: `Matches your Likes & Vault${reasonParts.length ? ` • ${reasonParts.join(' • ')}` : ''}`,
+    });
+  }
+
+  scored.sort((a, b) => b.matchScore - a.matchScore || (b.rating ?? 0) - (a.rating ?? 0));
+
+  return {
+    likedCount: likedIds.size,
+    vaultCount: watchlist.length,
+    recommendations: scored.slice(0, limit),
+  };
+}

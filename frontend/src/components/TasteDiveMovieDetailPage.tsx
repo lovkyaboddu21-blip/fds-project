@@ -109,6 +109,16 @@ export default function TasteDiveMovieDetailPage({
     window.dispatchEvent(new CustomEvent('cinemind-reaction-updated', { detail: { itemId: movie.id } }));
   };
 
+  // Close trailer modal on Escape
+  useEffect(() => {
+    if (!isTrailerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsTrailerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isTrailerOpen]);
+
   // Always start at top of page & resolve trailer ID when viewing a movie
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -604,6 +614,7 @@ export default function TasteDiveMovieDetailPage({
                 </a>
                 <button 
                   type="button"
+                  aria-label="Close trailer"
                   onClick={() => setIsTrailerOpen(false)}
                   className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white cursor-pointer ml-1"
                 >

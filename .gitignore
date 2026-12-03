@@ -38,3 +38,6 @@ Thumbs.db
 data/TMDB_movie_dataset_v11.csv
 data/credits.csv
 data/genome_scores.csv
+data/movies_master.csv
+data/movie_credits.csv
+data/movie_tag_scores.csv
