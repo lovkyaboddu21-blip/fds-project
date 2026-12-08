@@ -1,5 +1,11 @@
 export type MovieLanguage = 'Telugu' | 'Tamil' | 'Malayalam' | 'Hindi' | 'English';
 
+export interface CastMember {
+  name: string;
+  character?: string;
+  avatar?: string;
+}
+
 export interface Movie {
   id: string;
   title: string;
@@ -7,6 +13,7 @@ export interface Movie {
   language: MovieLanguage;
   runtime: string;
   director: string;
+  cast?: CastMember[];
   genres: string[];
   themes: string[];
   mood: string[];

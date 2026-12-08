@@ -62,6 +62,46 @@ function cosineSimilarity(vecA, vecB) {
 // 2. REST Endpoints
 // -----------------------------------------------------------------------------
 
+// Health Check Endpoint: GET /api/health
+app.get('/api/health', async (req, res) => {
+  const dbReady = Boolean(cinemaDb && Array.isArray(cinemaDb.movies) && cinemaDb.movies.length > 0);
+  const tmdbConfigured = Boolean(getTmdbApiKey());
+  let tmdbReachable = null;
+
+  if (req.query.checkTmdb === 'true' && tmdbConfigured) {
+    try {
+      const cfg = await fetchJsonWithRetry(
+        `https://api.themoviedb.org/3/configuration?api_key=${encodeURIComponent(getTmdbApiKey())}`,
+        2
+      );
+      tmdbReachable = Boolean(cfg && cfg.images);
+    } catch {
+      tmdbReachable = false;
+    }
+  }
+
+  return res.status(dbReady ? 200 : 503).json({
+    status: dbReady ? 'ok' : 'degraded',
+    uptime_seconds: Math.round(process.uptime()),
+    movies_loaded: dbReady ? cinemaDb.movies.length : 0,
+    personas_loaded: dbReady && Array.isArray(cinemaDb.personas) ? cinemaDb.personas.length : 0,
+    tmdb_configured: tmdbConfigured,
+    ...(tmdbReachable !== null ? { tmdb_reachable: tmdbReachable } : {}),
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Guard database-dependent JSON API routes when cinemaDb failed to load
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health' || req.path === '/tmdb-search' || req.path === '/credits' || req.path === '/trailer') {
+    return next();
+  }
+  if (!cinemaDb || !Array.isArray(cinemaDb.movies)) {
+    return res.status(503).json({ status: 'error', error: 'Cinema database is not loaded' });
+  }
+  return next();
+});
+
 // GET /api/movies: Fast catalog search for autocomplete
 app.get('/api/movies', (req, res) => {
   const query = (req.query.q || '').toLowerCase().trim();
@@ -98,7 +138,8 @@ app.get('/api/discover', (req, res) => {
   const userId = req.query.userId || '12';
   const vibe = (req.query.vibe || 'all').toLowerCase();
   const maxRuntime = parseInt(req.query.maxRuntime || '0', 10);
-  const alpha = 0.55; // balanced hybrid
+  const parsedAlpha = parseFloat(req.query.alpha);
+  const alpha = Number.isFinite(parsedAlpha) ? Math.max(0, Math.min(1, parsedAlpha)) : 0.55;
 
   const anchor = movieMap.get(anchorId) || cinemaDb.movies[0];
   const userCollab = (cinemaDb.collaborative_profiles && cinemaDb.collaborative_profiles[String(userId)]) || {};
@@ -191,7 +232,7 @@ app.get('/api/discover', (req, res) => {
 
 // 2. POST /api/scene-finder: Natural-Language "Scene-to-Movie" AI Search
 app.post('/api/scene-finder', (req, res) => {
-  const query = (req.body.query || '').toLowerCase().trim();
+  const query = ((req.body && req.body.query) || '').toLowerCase().trim();
   if (!query) {
     return res.json({ status: 'success', matches: cinemaDb.movies.slice(0, 6) });
   }
@@ -361,7 +402,7 @@ app.get('/api/six-degrees', (req, res) => {
 
 // 5. POST /api/group-room: 4-Digit Live Group Swipe Room & Consensus Solver
 app.post('/api/group-room', (req, res) => {
-  const { action, code, userId, movieId, vote } = req.body;
+  const { action, code, userId, movieId, vote } = req.body || {};
 
   if (action === 'create') {
     // Generate 4-digit room code
@@ -388,13 +429,16 @@ app.post('/api/group-room', (req, res) => {
   if (action === 'swipe') {
     const room = groupRooms.get(code);
     if (!room) {
-      // Create a fallback room if not found
-      return res.status(404).json({ error: 'Room not found' });
+      return res.status(404).json({ status: 'error', error: 'Room not found' });
+    }
+    if (movieId === undefined || movieId === null || movieId === '') {
+      return res.status(400).json({ status: 'error', error: 'Missing movieId' });
     }
 
-    if (!room.votes[movieId]) room.votes[movieId] = { yes: 0, total: 0 };
-    room.votes[movieId].total += 1;
-    if (vote === 'yes') room.votes[movieId].yes += 1;
+    const voteKey = String(movieId);
+    if (!room.votes[voteKey]) room.votes[voteKey] = { yes: 0, total: 0 };
+    room.votes[voteKey].total += 1;
+    if (vote === 'yes') room.votes[voteKey].yes += 1;
 
     return res.json({ status: 'success', recorded: true });
   }
@@ -403,12 +447,27 @@ app.post('/api/group-room', (req, res) => {
     const room = groupRooms.get(code) || {
       code: code || '7842',
       members: ['You (Host)', 'Alex (Sci-Fi)', 'Sarah (Crime)'],
-      movies: cinemaDb.movies.slice(0, 5)
+      movies: cinemaDb.movies.slice(0, 5),
+      votes: {}
     };
 
-    // Calculate winning consensus film
-    const winner = room.movies[0];
-    const harmonyIndex = 96;
+    const votes = room.votes || {};
+    const scoredCandidates = [...room.movies].sort((a, b) => {
+      const va = votes[String(a.id)] || { yes: 0, total: 0 };
+      const vb = votes[String(b.id)] || { yes: 0, total: 0 };
+      const ratioA = va.total > 0 ? va.yes / va.total : -1;
+      const ratioB = vb.total > 0 ? vb.yes / vb.total : -1;
+      if (ratioB !== ratioA) return ratioB - ratioA;
+      if (vb.yes !== va.yes) return vb.yes - va.yes;
+      return (b.vote_average || 0) - (a.vote_average || 0);
+    });
+
+    const winner = scoredCandidates[0];
+    const winnerVotes = votes[String(winner.id)];
+    const consensusScore = winnerVotes && winnerVotes.total > 0
+      ? Math.round((winnerVotes.yes / winnerVotes.total) * 100)
+      : Math.min(99, Math.round(((winner.vote_average || 8.0) / 10) * 100 + 8));
+    const harmonyIndex = winnerVotes && winnerVotes.total > 0 ? consensusScore : 94;
 
     return res.json({
       status: 'success',
@@ -423,31 +482,40 @@ app.post('/api/group-room', (req, res) => {
         vote_average: winner.vote_average,
         poster_path: winner.poster_path,
         overview: winner.overview,
-        consensus_score: 98,
+        consensus_score: consensusScore,
         harmony_index: harmonyIndex,
         agreement_quote: "100% Group Match! Highest mutual enjoyment index across all attendees."
       },
-      candidates: room.movies
+      candidates: scoredCandidates
     });
   }
 
-  return res.json({ status: 'success' });
+  return res.status(400).json({ status: 'error', error: 'Invalid or missing action (expected create, swipe, join, or resolve)' });
 });
 
 // 6. POST /api/watchlist & GET /api/watchlist & GET /api/cinephile-wrapped
 app.post('/api/watchlist', (req, res) => {
-  const { userId = '12', movieId } = req.body;
-  if (!movieId) return res.status(400).json({ error: 'Missing movieId' });
+  const { userId = '12', movieId } = req.body || {};
+  if (movieId === undefined || movieId === null || movieId === '') {
+    return res.status(400).json({ status: 'error', error: 'Missing movieId' });
+  }
 
-  if (!userWatchlists.has(userId)) userWatchlists.set(userId, new Set());
-  const list = userWatchlists.get(userId);
+  const numericId = Number(movieId);
+  const normalizedId = Number.isFinite(numericId) && movieMap.has(numericId) ? numericId : movieId;
+  if (!movieMap.has(normalizedId)) {
+    return res.status(404).json({ status: 'error', error: 'Movie not found in catalog' });
+  }
+
+  const userKey = String(userId);
+  if (!userWatchlists.has(userKey)) userWatchlists.set(userKey, new Set());
+  const list = userWatchlists.get(userKey);
 
   let isSaved = false;
-  if (list.has(movieId)) {
-    list.delete(movieId);
+  if (list.has(normalizedId)) {
+    list.delete(normalizedId);
     isSaved = false;
   } else {
-    list.add(movieId);
+    list.add(normalizedId);
     isSaved = true;
   }
 
@@ -455,8 +523,8 @@ app.post('/api/watchlist', (req, res) => {
 });
 
 app.get('/api/watchlist', (req, res) => {
-  const userId = req.query.userId || '12';
-  const list = userWatchlists.get(userId) || new Set();
+  const userKey = String(req.query.userId || '12');
+  const list = userWatchlists.get(userKey) || new Set();
   const saved = Array.from(list).map(id => movieMap.get(id)).filter(Boolean);
   return res.json({ status: 'success', data: saved, count: saved.length });
 });
@@ -508,7 +576,12 @@ function getTmdbApiKey() {
 async function fetchJsonWithRetry(url, retries = 3) {
   for (let i = 0; i < retries; i++) {
     try {
-      const r = await fetch(url);
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (r.status === 429 || r.status >= 500) {
+        if (i === retries - 1) return null;
+        await new Promise(resolve => setTimeout(resolve, 350 * (i + 1)));
+        continue;
+      }
       if (!r.ok) return null;
       return await r.json();
     } catch (err) {
@@ -579,6 +652,75 @@ app.get('/api/tmdb-search', async (req, res) => {
   }
 });
 
+const creditsCache = new Map();
+
+/**
+ * Resolves a TMDB numeric movie ID from either a provided tmdbId or title+year search.
+ */
+async function resolveTmdbMovieId(apiKey, rawTmdbId, title, year) {
+  let tmdbId = rawTmdbId ? String(rawTmdbId).trim() : '';
+  if (!tmdbId && title) {
+    const searchUrl = `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(title)}${year ? `&year=${encodeURIComponent(year)}` : ''}`;
+    const sData = await fetchJsonWithRetry(searchUrl);
+    if (sData?.results?.[0]?.id) {
+      tmdbId = String(sData.results[0].id);
+    }
+  }
+  return tmdbId;
+}
+
+// GET /api/credits?tmdbId=...&title=...&year=...
+app.get('/api/credits', async (req, res) => {
+  const apiKey = getTmdbApiKey();
+  if (!apiKey) {
+    return res.json({ status: 'missing_key', cast: [], director: null });
+  }
+
+  const rawTmdbId = req.query.tmdbId ? String(req.query.tmdbId).trim() : '';
+  const title = req.query.title ? String(req.query.title).trim() : '';
+  const year = req.query.year ? String(req.query.year).trim() : '';
+  const cacheKey = rawTmdbId || `${title}::${year}`;
+
+  if (creditsCache.has(cacheKey)) {
+    return res.json({ status: 'ok', ...creditsCache.get(cacheKey) });
+  }
+
+  try {
+    const tmdbId = await resolveTmdbMovieId(apiKey, rawTmdbId, title, year);
+    if (!tmdbId) {
+      return res.json({ status: 'not_found', cast: [], director: null });
+    }
+
+    const creditsUrl = `https://api.themoviedb.org/3/movie/${encodeURIComponent(tmdbId)}/credits?api_key=${encodeURIComponent(apiKey)}`;
+    const cData = await fetchJsonWithRetry(creditsUrl);
+    const rawCast = Array.isArray(cData?.cast) ? cData.cast : [];
+    const seenActors = new Set();
+    const cast = [...rawCast]
+      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
+      .filter(c => {
+        const name = (c.name || '').trim();
+        if (!name || seenActors.has(name)) return false;
+        seenActors.add(name);
+        return true;
+      })
+      .slice(0, 6)
+      .map(c => ({
+        name: c.name.trim(),
+        character: c.character || undefined,
+        avatar: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : undefined
+      }));
+
+    const rawCrew = Array.isArray(cData?.crew) ? cData.crew : [];
+    const directors = [...new Set(rawCrew.filter(c => c.job === 'Director' && c.name).map(c => c.name))];
+    const payload = { cast, director: directors.slice(0, 2).join(', ') || null };
+
+    creditsCache.set(cacheKey, payload);
+    return res.json({ status: 'ok', ...payload });
+  } catch (err) {
+    return res.status(500).json({ status: 'error', cast: [], director: null });
+  }
+});
+
 // GET /api/trailer?tmdbId=...&title=...&year=...
 app.get('/api/trailer', async (req, res) => {
   const apiKey = getTmdbApiKey();
@@ -586,10 +728,10 @@ app.get('/api/trailer', async (req, res) => {
     return res.json({ status: 'missing_key', youtubeId: null });
   }
 
-  let tmdbId = req.query.tmdbId ? String(req.query.tmdbId).trim() : '';
+  const rawTmdbId = req.query.tmdbId ? String(req.query.tmdbId).trim() : '';
   const title = req.query.title ? String(req.query.title).trim() : '';
   const year = req.query.year ? String(req.query.year).trim() : '';
-  const cacheKey = tmdbId || `${title}::${year}`;
+  const cacheKey = rawTmdbId || `${title}::${year}`;
 
   if (trailerCache.has(cacheKey)) {
     const cached = trailerCache.get(cacheKey);
@@ -597,14 +739,7 @@ app.get('/api/trailer', async (req, res) => {
   }
 
   try {
-    if (!tmdbId && title) {
-      const searchUrl = `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(title)}${year ? `&year=${encodeURIComponent(year)}` : ''}`;
-      const sData = await fetchJsonWithRetry(searchUrl);
-      if (sData?.results?.[0]?.id) {
-        tmdbId = String(sData.results[0].id);
-      }
-    }
-
+    const tmdbId = await resolveTmdbMovieId(apiKey, rawTmdbId, title, year);
     if (!tmdbId) {
       trailerCache.set(cacheKey, null);
       return res.json({ status: 'not_found', youtubeId: null });
@@ -636,6 +771,20 @@ app.get('/api/trailer', async (req, res) => {
   } catch (err) {
     return res.status(500).json({ status: 'error', youtubeId: null });
   }
+});
+
+// JSON 404 & Error Handlers for /api/* routes
+app.use('/api', (req, res) => {
+  return res.status(404).json({ status: 'error', error: `Unknown API route: ${req.method} ${req.originalUrl}` });
+});
+
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ status: 'error', error: 'Invalid JSON request body' });
+  }
+  console.error('[API ERROR]', err);
+  if (res.headersSent) return next(err);
+  return res.status(500).json({ status: 'error', error: 'Internal server error' });
 });
 
 // Start Server

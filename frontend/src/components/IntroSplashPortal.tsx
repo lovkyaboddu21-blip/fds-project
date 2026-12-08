@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { MOVIES } from '../catalog_store/catalog';
+import { shuffleItems } from '../engine/recommendationEngine';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
 import CineMindLogo from './CineMindLogo';
 
@@ -31,11 +32,7 @@ export default function IntroSplashPortal({ onEnter }: IntroSplashPortalProps) {
   // Pick 34 fresh randomized high-rated movie posters (20 for Hyperspace Tunnel + 14 for 3D IMAX Cylinder)
   const { warpNodes, cylinderMovies } = useMemo(() => {
     const pool = MOVIES.filter(m => m.poster && (m.rating ?? 0) >= 7.0);
-    const shuffled = [...pool];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
+    const shuffled = shuffleItems(pool);
 
     const outerSlice = shuffled.slice(0, 20);
     const innerSlice = shuffled.slice(20, 34);

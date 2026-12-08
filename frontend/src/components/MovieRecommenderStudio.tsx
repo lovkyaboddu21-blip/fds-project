@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Movie } from '../types';
 import { MOVIES } from '../catalog_store/catalog';
-import { findSimilarMovies, searchMovies } from '../engine/recommendationEngine';
+import { findSimilarMovies, searchMovies, VISIT_SHUFFLED_MOVIES } from '../engine/recommendationEngine';
 import MoviePoster from './MoviePoster';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
 
@@ -40,7 +40,7 @@ export default function MovieRecommenderStudio({
   onToggleWatchlist
 }: MovieRecommenderStudioProps) {
   // Currently chosen seed film to generate sector recommendations for
-  const [selectedMovieId, setSelectedMovieId] = useState<string>('agent-sai-srinivasa-athreya');
+  const [selectedMovieId, setSelectedMovieId] = useState<string>(() => VISIT_SHUFFLED_MOVIES[0]?.id || 'agent-sai-srinivasa-athreya');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
 
@@ -55,7 +55,7 @@ export default function MovieRecommenderStudio({
 
   // Filtered search list for the picker (ranked by title match)
   const filteredSearchMovies = useMemo(() => {
-    if (!searchQuery.trim()) return MOVIES.slice(0, 8);
+    if (!searchQuery.trim()) return VISIT_SHUFFLED_MOVIES.slice(0, 8);
     return searchMovies(searchQuery, 10);
   }, [searchQuery]);
 

@@ -12,6 +12,7 @@ import CineMindLogo from './components/CineMindLogo';
 import Toast, { ToastState } from './components/Toast';
 import { Movie } from './types';
 import { MOVIES } from './catalog_store/catalog';
+import { VISIT_SHUFFLED_MOVIES } from './engine/recommendationEngine';
 import { audioSynthesizer } from './utils/audioSynthesizer';
 
 const STORAGE_KEY = 'cinemind_watchlist_v6';
@@ -206,7 +207,7 @@ export default function App() {
             setCurrentTab('vibes');
           } else if (tab === 'similar') {
             if (!selectedMovie) {
-              const defaultMovie = MOVIES.find(m => m.id === 'm_rrr_2022') || MOVIES[0];
+              const defaultMovie = VISIT_SHUFFLED_MOVIES[0] || MOVIES[0];
               setSelectedMovie(defaultMovie);
             }
             setCurrentTab('detail');

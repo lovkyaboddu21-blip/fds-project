@@ -2,6 +2,27 @@ import type { Movie, MovieLanguage, RecommendationMatch } from '../types';
 import { MOVIES } from '../catalog_store/catalog';
 
 /**
+ * Returns a new Fisher-Yates shuffled copy of the given list.
+ */
+export function shuffleItems<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Per-visit catalog order that shuffles only Telugu movies at the front on each
+ * visit while preserving the remaining languages afterwards in original order.
+ */
+export const VISIT_SHUFFLED_MOVIES: Movie[] = [
+  ...shuffleItems(MOVIES.filter((movie) => movie.language === 'Telugu')),
+  ...MOVIES.filter((movie) => movie.language !== 'Telugu'),
+];
+
+/**
  * Finds similar films based on shared narrative themes, genres, and mood.
  * Supports dynamic neural hybrid weighting between content similarity (themes/genres)
  * and collaborative rating balance (alpha).

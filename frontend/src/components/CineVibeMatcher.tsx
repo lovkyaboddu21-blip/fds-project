@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Movie } from '../types';
 import { MOVIES } from '../catalog_store/catalog';
+import { VISIT_SHUFFLED_MOVIES } from '../engine/recommendationEngine';
 import MoviePoster from './MoviePoster';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
 
@@ -114,9 +115,9 @@ export default function CineVibeMatcher({
 
   const activeVibe = VIBE_PROFILES.find(v => v.id === selectedVibeId) || VIBE_PROFILES[3];
 
-  // Compute matched movies dynamically from catalog
+  // Compute matched movies dynamically from the per-visit shuffled catalog
   const matchingMovies = useMemo(() => {
-    return MOVIES
+    return VISIT_SHUFFLED_MOVIES
       .map(movie => {
         // Language filter check first
         if (selectedLanguage !== 'all' && movie.language.toLowerCase() !== selectedLanguage.toLowerCase()) {

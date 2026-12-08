@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Movie } from '../types';
+import { CastMember, Movie } from '../types';
 import TasteDiveReactionButtons from './TasteDiveReactionButtons';
 import TasteDiveSimilarSection from './TasteDiveSimilarSection';
 import TasteDiveCrossCategoryMusic from './TasteDiveCrossCategoryMusic';
+import CastSection from './CastSection';
 import { Link2, Bookmark, ChevronDown, Play, X, Star, Heart, ArrowLeft } from 'lucide-react';
 import MoviePoster from './MoviePoster';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
 import { resolveTrailerYoutubeId } from '../utils/trailerLookup';
+import { resolveMovieCredits } from '../utils/creditsLookup';
 import { getMovieReactionCounts } from '../utils/reactionCounts';
 
 interface TasteDiveMovieDetailPageProps {
@@ -20,45 +22,6 @@ interface TasteDiveMovieDetailPageProps {
   watchlist: Movie[];
   onToggleWatchlist: (movie: Movie) => void;
 }
-
-const CAST_MAPPINGS: Record<string, { name: string; avatar: string }[]> = {
-  'bommarillu': [
-    { name: 'Siddharth', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Genelia D\'Souza', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Prakash Raj', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Jayasudha', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Sunil', avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Kota Srinivasa Rao', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=100&q=80' },
-  ],
-  'the-runner': [
-    { name: 'John Goodman', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'David Arquette', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Courteney Cox', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Bokeem Woodbine', avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Terrence Evans', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'John David Conti', avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Joe Mantegna', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Ron Eldard', avatar: 'https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?auto=format&fit=crop&w=100&q=80' },
-  ],
-  'fight-club': [
-    { name: 'Brad Pitt', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Edward Norton', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Helena Bonham Carter', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Meat Loaf', avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=100&q=80' }
-  ],
-  'inception': [
-    { name: 'Leonardo DiCaprio', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Joseph Gordon-Levitt', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Elliot Page', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Tom Hardy', avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=100&q=80' }
-  ],
-  'the-dark-knight': [
-    { name: 'Christian Bale', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Heath Ledger', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Aaron Eckhart', avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Michael Caine', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=100&q=80' }
-  ]
-};
 
 export default function TasteDiveMovieDetailPage({
   movie,
@@ -74,6 +37,8 @@ export default function TasteDiveMovieDetailPage({
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [isInlineTrailerPlaying, setIsInlineTrailerPlaying] = useState(false);
   const [resolvedYoutubeId, setResolvedYoutubeId] = useState<string | null>(movie.trailerYoutubeId || null);
+  const [resolvedCast, setResolvedCast] = useState<CastMember[]>(movie.cast || []);
+  const [resolvedDirector, setResolvedDirector] = useState<string>(movie.director || '');
   const [isLiked, setIsLiked] = useState<boolean>(() => {
     try {
       return localStorage.getItem(`cinemind_reaction_${movie.id}`) === 'like';
@@ -119,19 +84,31 @@ export default function TasteDiveMovieDetailPage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isTrailerOpen]);
 
-  // Always start at top of page & resolve trailer ID when viewing a movie
+  // Always start at top of page & resolve trailer ID and credits when viewing a movie
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
     setIsInlineTrailerPlaying(false);
     setIsTrailerOpen(false);
     setResolvedYoutubeId(movie.trailerYoutubeId || null);
+    setResolvedCast(movie.cast || []);
+    setResolvedDirector(movie.director || '');
+
+    let active = true;
     if (!movie.trailerYoutubeId) {
-      let active = true;
       resolveTrailerYoutubeId(movie).then(id => {
         if (active && id) setResolvedYoutubeId(id);
       });
-      return () => { active = false; };
     }
+    if (!movie.cast || movie.cast.length === 0) {
+      resolveMovieCredits(movie).then(({ cast, director }) => {
+        if (!active) return;
+        if (cast.length > 0) setResolvedCast(cast);
+        if (director && (!movie.director || movie.director === 'TMDB Curated' || movie.director === 'TMDB Live' || movie.director === 'Featured Release')) {
+          setResolvedDirector(director);
+        }
+      });
+    }
+    return () => { active = false; };
   }, [movie.id]);
 
   const activeYoutubeId = movie.trailerYoutubeId || resolvedYoutubeId;
@@ -144,14 +121,6 @@ export default function TasteDiveMovieDetailPage({
   const imdbScore = movie.rating
     ? (movie.rating > 5 ? movie.rating.toFixed(1) : (movie.rating * 2).toFixed(1))
     : '8.2';
-
-  // Cast list
-  const castList = CAST_MAPPINGS[movie.id] || [
-    { name: movie.director, avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Lead Performer', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Co-Star', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80' },
-    { name: 'Supporting Cast', avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=100&q=80' },
-  ];
 
   return (
     <div className="w-full bg-white text-slate-900 min-h-screen text-left">
@@ -341,7 +310,7 @@ export default function TasteDiveMovieDetailPage({
               {/* Quick Credits Row */}
               <div className="pt-1 flex flex-wrap gap-x-8 gap-y-2 text-sm">
                 <div>
-                  <div className="font-bold text-slate-900 dark:text-white">{movie.director || 'TMDB Curated'}</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{resolvedDirector || 'Feature Director'}</div>
                   <div className="text-xs text-slate-500 dark:text-white/65">Director</div>
                 </div>
                 {movie.voteCount && (
@@ -539,31 +508,16 @@ export default function TasteDiveMovieDetailPage({
               </div>
             </div>
 
-            {/* Cast Section (Screenshot 2) */}
-            <div>
-              <h4 className="text-sm font-bold text-slate-900 tracking-tight mb-2.5">
-                Cast
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {castList.map(actor => (
-                  <div 
-                    key={actor.name}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F1F3F5] border border-slate-200/90 text-xs font-semibold text-slate-800 shadow-2xs"
-                  >
-                    <img 
-                      src={actor.avatar} 
-                      alt={actor.name} 
-                      className="w-5 h-5 rounded-full object-cover"
-                    />
-                    <span>{actor.name}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
           </div>
 
         </div>
+
+        {/* Full-Width Top Billed Cast Gallery */}
+        {resolvedCast.length > 0 && (
+          <div className="mt-10 pt-8 border-t border-slate-200/80 dark:border-white/10">
+            <CastSection cast={resolvedCast} />
+          </div>
+        )}
       </div>
 
       {/* ========================================================================= */}

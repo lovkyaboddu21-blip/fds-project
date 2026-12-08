@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Movie } from '../types';
-import { MOVIES, ALL_GENRES, ALL_LANGUAGES } from '../catalog_store/catalog';
-import { getPersonalizedRecommendations } from '../engine/recommendationEngine';
+import { ALL_GENRES, ALL_LANGUAGES } from '../catalog_store/catalog';
+import { getPersonalizedRecommendations, VISIT_SHUFFLED_MOVIES } from '../engine/recommendationEngine';
 import TasteDiveMovieCard from './TasteDiveMovieCard';
 import MoviePoster from './MoviePoster';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
@@ -44,16 +44,16 @@ export default function TasteDiveExperience({
   }, [catalogGenre, catalogLanguage]);
 
   const filteredCatalog = useMemo(() => {
-    return MOVIES.filter((movie) => {
+    return VISIT_SHUFFLED_MOVIES.filter((movie) => {
       if (catalogGenre !== 'All' && !movie.genres.includes(catalogGenre)) return false;
       if (catalogLanguage !== 'All' && movie.language !== catalogLanguage) return false;
       return true;
     });
   }, [catalogGenre, catalogLanguage]);
 
-  // Rotate through diverse top-rated films from the active catalog (pauses on hover)
+  // Rotate through diverse films from the active visit-shuffled catalog (pauses on hover)
   const fanPool = useMemo(() => {
-    const source = filteredCatalog.length >= 3 ? filteredCatalog : MOVIES;
+    const source = filteredCatalog.length >= 3 ? filteredCatalog : VISIT_SHUFFLED_MOVIES;
     return source.slice(0, 30);
   }, [filteredCatalog]);
 
@@ -184,9 +184,6 @@ export default function TasteDiveExperience({
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight font-display">
                   Recommended For You
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-editorial">
-                  Live matches trained on {personalized.likedCount} Liked &amp; {personalized.vaultCount} Saved film{personalized.vaultCount === 1 ? '' : 's'} in your Taste Vault
-                </p>
               </div>
             </div>
           </div>
@@ -221,9 +218,6 @@ export default function TasteDiveExperience({
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight font-display">
               All Movies
             </h2>
-            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-              {filteredCatalog.length} films
-            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -291,8 +285,7 @@ export default function TasteDiveExperience({
               onClick={() => setVisibleCount((prev) => prev + 24)}
               className="px-7 py-3 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-extrabold tracking-wide shadow-md transition-all hover:scale-105 cursor-pointer"
             >
-              Load More Movies ({Math.min(visibleCount, filteredCatalog.length)} of{' '}
-              {filteredCatalog.length})
+              Load More Movies
             </button>
           </div>
         )}

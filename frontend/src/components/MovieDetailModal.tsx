@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, Bookmark, Check, Calendar, Clock, Film, Star, Share2, Play, ExternalLink } from 'lucide-react';
-import { Movie } from '../types';
+import { CastMember, Movie } from '../types';
 import MoviePoster from './MoviePoster';
+import CastSection from './CastSection';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
 import { resolveTrailerYoutubeId } from '../utils/trailerLookup';
+import { resolveMovieCredits } from '../utils/creditsLookup';
 
 interface MovieDetailModalProps {
   movie: Movie | null;
@@ -22,18 +24,27 @@ export default function MovieDetailModal({
 }: MovieDetailModalProps) {
   const [isPlayingTrailer, setIsPlayingTrailer] = useState(false);
   const [resolvedYoutubeId, setResolvedYoutubeId] = useState<string | null>(movie?.trailerYoutubeId || null);
+  const [resolvedCast, setResolvedCast] = useState<CastMember[]>(movie?.cast || []);
 
-  // Reset trailer state & resolve TMDB trailer when movie changes
+  // Reset trailer & credits state when movie changes
   useEffect(() => {
     setIsPlayingTrailer(false);
     setResolvedYoutubeId(movie?.trailerYoutubeId || null);
-    if (movie && !movie.trailerYoutubeId) {
-      let active = true;
+    setResolvedCast(movie?.cast || []);
+    if (!movie) return;
+
+    let active = true;
+    if (!movie.trailerYoutubeId) {
       resolveTrailerYoutubeId(movie).then(id => {
         if (active && id) setResolvedYoutubeId(id);
       });
-      return () => { active = false; };
     }
+    if (!movie.cast || movie.cast.length === 0) {
+      resolveMovieCredits(movie).then(({ cast }) => {
+        if (active && cast.length > 0) setResolvedCast(cast);
+      });
+    }
+    return () => { active = false; };
   }, [movie?.id]);
 
   // ESC to close
@@ -243,6 +254,11 @@ export default function MovieDetailModal({
               {movie.overview}
             </p>
           </div>
+
+          {/* Top Billed Cast */}
+          {resolvedCast.length > 0 && (
+            <CastSection cast={resolvedCast} compact />
+          )}
 
           {/* Thematic DNA Tags */}
           {movie.themes && movie.themes.length > 0 && (
